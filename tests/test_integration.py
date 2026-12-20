@@ -31,6 +31,7 @@ def database(monkeypatch):
             conn.execute(DropSchema(schema, cascade=True))
 
 
+@pytest.mark.migration
 def test_upgrade_preserves_existing_users(database):
     from backend.datasource.init_db import initialize_database
 

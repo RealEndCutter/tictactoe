@@ -1,0 +1,186 @@
+name: Pipeline
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - &python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check src/backend tests
+      - &node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - run: npm --prefix src/frontend ci
+      - run: npm --prefix src/frontend run lint
+
+  backend:
+    name: Backend Tests
+    needs: lint
+    runs-on: ubuntu-latest
+    env: &database
+      POSTGRES_DB: ttt_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-test
+    services: &services
+      postgres:
+        image: postgres:17
+        env: *database
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ttt_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - *python
+      - run: python -m pip install -r requirements-dev.txt
+      - run: pytest -q -m 'not migration'
+
+  frontend:
+    name: Frontend Build
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - *node
+      - run: npm --prefix src/frontend ci
+      - run: npm --prefix src/frontend run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend
+          path: src/frontend/dist/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  migrations:
+    name: Migration Tests
+    needs: lint
+    runs-on: ubuntu-latest
+    env: *database
+    services: *services
+    steps:
+      - uses: actions/checkout@v7
+      - *python
+      - run: python -m pip install -r requirements-dev.txt
+      - run: pytest -q -m migration
+      - run: PYTHONPATH=src python -m backend.datasource.init_db
+      - run: alembic -c src/backend/alembic.ini check
+
+  build:
+    name: Docker Build
+    needs: [backend, frontend, migrations]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend
+          path: dist
+      - run: docker build -f docker/Dockerfile --build-arg FRONTEND_STAGE=prebuilt -t tic-tac-toe:local .
+      - run: docker save tic-tac-toe:local -o image.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docker-image
+          path: image.tar
+          retention-days: 1
+          overwrite: true
+          compression-level: 1
+
+  integration:
+    name: Integration Tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - &download-image
+        uses: actions/download-artifact@v8
+        with:
+          name: docker-image
+      - run: docker load -i image.tar
+      - id: env
+        run: ./scripts/init-env.sh
+      - run: docker compose up --no-build --wait --wait-timeout 120
+      - name: Check frontend and create a game via HTTP
+        run: |
+          base=http://127.0.0.1:8000
+          curl -fsS "$base/" | grep -q '<!doctype html>'
+          curl -fsS -c cookies -H 'X-Auth-Mode: cookie' \
+            --json '{"login":"player","password":"Test-password1"}' "$base/auth/sign-up"
+          curl -fsS -b cookies -H 'X-Auth-Mode: cookie' \
+            --json '{"sign":1}' "$base/game" | jq -e '.id and (.board | length == 3)'
+      - if: failure() && steps.env.outcome == 'success'
+        run: docker compose logs
+
+  publish:
+    name: Publish GHCR
+    needs: integration
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - *download-image
+      - run: docker load -i image.tar
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9A-Za-z_.-]+$ ]]
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="$repo:sha-$GITHUB_SHA"
+          docker tag tic-tac-toe:local "$image"
+          docker tag "$image" "$repo:$GITHUB_REF_NAME"
+          docker push "$image"
+          docker push "$repo:$GITHUB_REF_NAME"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy
+    needs: publish
+    if: vars.DEPLOY_ENABLED == 'true'
+    environment: production
+    concurrency: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy via SSH
+        env:
+          TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          opts=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          scp "${opts[@]}" compose.yaml "$TARGET:tictactoe/compose.next.yaml"
+          { printf 'set -- %q\n' "$IMAGE"; cat scripts/deploy.sh; } |
+            ssh "${opts[@]}" "$TARGET" 'cd tictactoe && bash -s'
