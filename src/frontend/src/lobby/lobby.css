@@ -1,0 +1,158 @@
+.start-menu {
+  display: grid;
+  grid-template-columns: minmax(288px, 2fr) minmax(0, 3fr);
+  gap: 26px;
+}
+
+.mode-grid {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.mode-grid .mode-button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  min-height: 68px;
+  text-align: left;
+  gap: 12px;
+  font-size: 16px;
+}
+.mode-button span {
+  grid-area: 1 / 2;
+}
+.mode-button svg:nth-child(2) {
+  width: 18px;
+}
+
+.start-menu .game-list {
+  background: var(--background);
+  padding: 16px;
+  border: 2px solid #393957;
+}
+.start-menu .mode-message {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+.game-list .mode-message {
+  margin-top: 28px;
+  text-align: center;
+}
+
+.menu-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-top: 2px dashed var(--border);
+  padding-top: 22px;
+}
+.menu-actions button {
+  padding: 13px;
+  flex: 1 1 200px;
+}
+.menu-actions svg {
+  color: var(--purple);
+}
+
+.scroll-list {
+  max-height: clamp(200px, 45svh, 420px);
+  overflow-y: auto;
+  scroll-padding-block: 8px;
+  padding-right: 12px;
+}
+
+.rooms-list {
+  padding-left: 4px;
+  margin: 12px 0 0;
+}
+.rooms-list:empty {
+  display: none;
+}
+.rooms-list .room-row {
+  padding: 14px 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.room-row + .room-row {
+  border-top: 1px solid var(--border);
+}
+.room-row strong,
+.active-game-info {
+  flex: 1;
+  min-width: 105px;
+  overflow-wrap: anywhere;
+}
+.active-game-info small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+#leaderboard_form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+#leaderboard_table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+}
+.leaderboard .scroll-list {
+  scroll-padding-top: 56px;
+}
+tbody tr:first-child {
+  color: var(--mint);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .start-menu {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .mode-grid .mode-button {
+    min-height: 56px;
+    font-size: 14px;
+  }
+  .room-row .active-game-info {
+    flex-basis: 100%;
+  }
+  th,
+  td {
+    padding: 10px 4px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 500px) {
+  #leaderboard_form {
+    gap: 10px;
+  }
+  #leaderboard_form label {
+    flex-basis: 100%;
+  }
+  #leaderboard_form > .button {
+    flex: 1;
+    padding-inline: 8px;
+  }
+  .menu-actions button {
+    flex: 1 1 100px;
+    flex-direction: column;
+    font-size: 13px;
+    padding: 10px 6px;
+  }
+}

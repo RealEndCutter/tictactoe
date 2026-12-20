@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!src/
+!src/backend/**
+!src/frontend/**
+**/__pycache__
+**/*.pyc
+**/.env*
+src/frontend/node_modules
+src/frontend/dist
+src/frontend/*.tsbuildinfo
