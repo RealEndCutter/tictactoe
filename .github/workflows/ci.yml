@@ -29,8 +29,8 @@ jobs:
           --health-cmd "pg_isready -U postgres -d ttt_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
           cache: pip
@@ -47,8 +47,8 @@ jobs:
       run:
         working-directory: src/frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -61,9 +61,10 @@ jobs:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: ./scripts/init-env.sh
+      - uses: actions/checkout@v7
+      - id: env
+        run: ./scripts/init-env.sh
       - run: docker compose up --build --wait --wait-timeout 120
       - run: curl -fsS http://127.0.0.1:8000/ > /dev/null
-      - if: failure()
+      - if: failure() && steps.env.outcome == 'success'
         run: docker compose logs
