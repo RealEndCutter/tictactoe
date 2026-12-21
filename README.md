@@ -36,7 +36,8 @@ Review the revision, then rerun `init_db`. Keep `001_initial.sql` unchanged.
 ## GitHub Actions
 
 - **CI** runs lint, TypeScript checks, backend tests and migration tests on pushes to `main` and pull requests targeting `main` or `develop`.
-- **CD** deploys an existing image. Publish `ghcr.io/<owner>/<repo>:v1.0.1` separately before pushing the matching Git tag, or select **Actions → CD → Run workflow** and enter an existing version.
+- **Release:** wait for CI to pass on `main`, then publish a GitHub Release from that commit with a tag like `v1.0.2`. CD checks the CI result, builds one `linux/amd64` image, publishes it to GHCR and optionally deploys it. Pushing a tag alone does not start CD.
+- **Redeploy:** select **Actions → CD → Run workflow** on `main` and enter an existing GHCR tag to skip the build.
 
 Optional VPS deployment:
 
@@ -44,4 +45,4 @@ Optional VPS deployment:
 2. Set `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY` and `SSH_KNOWN_HOSTS` as `production` environment secrets. Use a verified SSH host key.
 3. Set the repository variable `DEPLOY_ENABLED=true`. Each release saves a PostgreSQL dump in `~/tictactoe/backups/` before migration.
 
-GitHub Actions runs [Docker Compose over SSH](scripts/deploy.sh). The VPS keeps the active image, two previous releases and seven backups. After a successful tag deployment, GHCR keeps the deployed version and four other recent releases. Cleanup requires Admin access to the package.
+GitHub Actions runs [Docker Compose over SSH](scripts/deploy.sh). The VPS keeps the active image, two previous releases and seven backups. CD leaves all published images in GHCR.

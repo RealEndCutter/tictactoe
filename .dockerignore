@@ -1,6 +1,5 @@
 **
 !requirements.txt
-!dist/**
 !src/
 !src/backend/**
 !src/frontend/**
