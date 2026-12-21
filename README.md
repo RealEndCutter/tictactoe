@@ -35,8 +35,8 @@ Review the revision, then rerun `init_db`. Keep `001_initial.sql` unchanged.
 
 ## GitHub Actions
 
-After linting, backend tests, frontend build and migration tests run in parallel.
-The pipeline builds one Docker image and tests it with Compose. A tag like `v1.0.0` publishes that image to GHCR.
+- **CI** runs on branch pushes and pull requests. It checks the code, tests migrations and builds and tests the Docker image.
+- **CD** runs on tags like `v1.0.0`. It calls CI, publishes the tested image to GHCR and optionally deploys it to the VPS.
 
 Optional VPS deployment:
 
