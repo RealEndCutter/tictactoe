@@ -26,3 +26,16 @@ mv compose.next.yaml compose.yaml
 sed -i '/^APP_IMAGE=/d' .env
 printf '\nAPP_IMAGE=%s\n' "$APP_IMAGE" >> .env
 docker compose ps
+
+# Only rotate completed backups and release tags belonging to this project.
+find backups -maxdepth 1 -type f -regextype posix-extended \
+    -regex 'backups/[0-9]{8}T[0-9]{6}Z\.dump' -size +0c |
+    sort -r | tail -n +8 | xargs -r rm --
+
+repo=${APP_IMAGE%:*}
+docker image ls --format '{{.Tag}}' "$repo" |
+    awk -v active="${APP_IMAGE##*:}" '
+        $0 != active && /^(v[0-9][0-9A-Za-z_.-]*|sha-[0-9a-f]+)$/ && ++n > 2
+    ' | while read -r tag; do
+        docker image rm "$repo:$tag"
+    done

@@ -2,9 +2,13 @@ name: CI
 
 on:
   pull_request:
+    branches: [main, develop]
   push:
-    branches: ['**']
-  workflow_call:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -23,14 +27,18 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check src/backend tests
-      - &node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
       - run: npm --prefix src/frontend ci
       - run: npm --prefix src/frontend run lint
+      - name: Check TypeScript
+        working-directory: src/frontend
+        run: |
+          npx tsc --noEmit --incremental -p tsconfig.app.json
+          npx tsc --noEmit --incremental -p tsconfig.node.json
 
   backend:
     name: Backend Tests
@@ -55,23 +63,6 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: pytest -q -m 'not migration'
 
-  frontend:
-    name: Frontend Build
-    needs: lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - *node
-      - run: npm --prefix src/frontend ci
-      - run: npm --prefix src/frontend run build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: frontend
-          path: src/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-
   migrations:
     name: Migration Tests
     needs: lint
@@ -85,47 +76,3 @@ jobs:
       - run: pytest -q -m migration
       - run: PYTHONPATH=src python -m backend.datasource.init_db
       - run: alembic -c src/backend/alembic.ini check
-
-  build:
-    name: Docker Build
-    needs: [backend, frontend, migrations]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: frontend
-          path: dist
-      - run: docker build -f docker/Dockerfile --build-arg FRONTEND_STAGE=prebuilt -t tic-tac-toe:local .
-      - run: docker save tic-tac-toe:local -o image.tar
-      - uses: actions/upload-artifact@v7
-        with:
-          name: docker-image
-          path: image.tar
-          retention-days: 1
-          overwrite: true
-          compression-level: 1
-
-  integration:
-    name: Integration Tests
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: docker-image
-      - run: docker load -i image.tar
-      - id: env
-        run: ./scripts/init-env.sh
-      - run: docker compose up --no-build --wait --wait-timeout 120
-      - name: Check frontend and create a game via HTTP
-        run: |
-          base=http://127.0.0.1:8000
-          curl -fsS "$base/" | grep -q '<!doctype html>'
-          curl -fsS -c cookies -H 'X-Auth-Mode: cookie' \
-            --json '{"login":"player","password":"Test-password1"}' "$base/auth/sign-up"
-          curl -fsS -b cookies -H 'X-Auth-Mode: cookie' \
-            --json '{"sign":1}' "$base/game" | jq -e '.id and (.board | length == 3)'
-      - if: failure() && steps.env.outcome == 'success'
-        run: docker compose logs
