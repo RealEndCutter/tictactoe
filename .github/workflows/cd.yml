@@ -65,5 +65,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           opts=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes)
           scp "${opts[@]}" compose.yaml "$TARGET:tictactoe/compose.next.yaml"
-          { printf 'set -- %q\n' "$IMAGE"; cat scripts/deploy.sh; } |
-            ssh "${opts[@]}" "$TARGET" 'cd tictactoe && bash -s'
+          scp "${opts[@]}" scripts/deploy.sh "$TARGET:tictactoe/deploy.sh"
+          # Keep the script separate from stdin: Compose can consume the SSH stream.
+          printf -v command 'cd tictactoe && bash deploy.sh %q' "$IMAGE"
+          ssh -n "${opts[@]}" "$TARGET" "$command"
