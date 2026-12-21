@@ -1,0 +1,69 @@
+name: CD
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish GHCR
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: docker-image
+      - run: docker load -i image.tar
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9A-Za-z_.-]+$ ]]
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="$repo:sha-$GITHUB_SHA"
+          docker tag tic-tac-toe:local "$image"
+          docker tag "$image" "$repo:$GITHUB_REF_NAME"
+          # Publish the tested runner platform without the extra attestation index.
+          docker push --platform linux/amd64 "$image"
+          docker push --platform linux/amd64 "$repo:$GITHUB_REF_NAME"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy
+    needs: publish
+    if: vars.DEPLOY_ENABLED == 'true'
+    environment: production
+    concurrency: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy via SSH
+        env:
+          TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          opts=(-i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          scp "${opts[@]}" compose.yaml "$TARGET:tictactoe/compose.next.yaml"
+          { printf 'set -- %q\n' "$IMAGE"; cat scripts/deploy.sh; } |
+            ssh "${opts[@]}" "$TARGET" 'cd tictactoe && bash -s'
